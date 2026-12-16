@@ -6,6 +6,7 @@
   "refmap": "fastchunkgen.refmap.json",
   "mixins": [
     "async_chunk_request.MixinServerChunkManager",
-    "region_capture.MixinChunkStatus"
+    "region_capture.MixinChunkStatus",
+    "region_redirect.MixinLevel"
   ]
 }
