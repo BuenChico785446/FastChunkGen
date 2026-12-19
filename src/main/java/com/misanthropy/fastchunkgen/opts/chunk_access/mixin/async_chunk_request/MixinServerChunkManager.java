@@ -53,22 +53,15 @@ public abstract class MixinServerChunkManager {
     @Shadow
     public abstract boolean runDistanceManagerUpdates();
 
-    @Shadow
-    @Final
-    public ChunkMap chunkMap;
-    @Shadow
-    @Final
-    public ServerChunkCache.MainThreadExecutor mainThreadProcessor;
-    private static final TicketType<ChunkPos> ASYNC_LOAD = TicketType.create("async_load",
-            Comparator.comparingLong(ChunkPos::toLong));
+    @Shadow @Final public ChunkMap chunkMap;
+    @Shadow @Final public ServerChunkCache.MainThreadExecutor mainThreadProcessor;
+    private static final TicketType<ChunkPos> ASYNC_LOAD = TicketType.create("async_load", Comparator.comparingLong(ChunkPos::toLong));
     private static final long NESTED_LOAD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30L);
     private static final long NESTED_LOAD_REPORT_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(30L);
-    private static final AtomicLong NESTED_LOAD_LAST_REPORT = new AtomicLong(
-            System.nanoTime() - NESTED_LOAD_REPORT_INTERVAL_NANOS - 1L);
+    private static final AtomicLong NESTED_LOAD_LAST_REPORT = new AtomicLong(System.nanoTime() - NESTED_LOAD_REPORT_INTERVAL_NANOS - 1L);
 
     @Inject(method = "getChunk", at = @At("HEAD"), cancellable = true)
-    private void onGetChunk(int chunkX, int chunkZ, ChunkStatus leastStatus, boolean create,
-            CallbackInfoReturnable<ChunkAccess> cir) {
+    private void onGetChunk(int chunkX, int chunkZ, ChunkStatus leastStatus, boolean create, CallbackInfoReturnable<ChunkAccess> cir) {
         if (Thread.currentThread() != this.mainThread) {
             cir.setReturnValue(fcg$getChunkOffThread(chunkX, chunkZ, leastStatus, create));
         }
@@ -80,34 +73,25 @@ public abstract class MixinServerChunkManager {
         final WorldGenRegion currentRegion = CurrentWorldGenState.getCurrentRegion();
         if (currentRegion != null) {
             ChunkAccess chunk = currentRegion.getChunk(chunkX, chunkZ, leastStatus, false);
-            if (chunk instanceof ImposterProtoChunk readOnlyChunk)
-                chunk = readOnlyChunk.getWrapped();
-            if (fcg$isUsable(chunk, leastStatus))
-                return chunk;
+            if (chunk instanceof ImposterProtoChunk readOnlyChunk) chunk = readOnlyChunk.getWrapped();
+            if (fcg$isUsable(chunk, leastStatus)) return chunk;
             chunk = fcg$getChunkIfPresent(chunkX, chunkZ, leastStatus);
-            if (fcg$isUsable(chunk, leastStatus))
-                return chunk;
+            if (fcg$isUsable(chunk, leastStatus)) return chunk;
         }
-        final CompletableFuture<ChunkAccess> chunkLoad = fcg$getChunkFutureOffThread(chunkX, chunkZ, leastStatus,
-                create);
+        final CompletableFuture<ChunkAccess> chunkLoad = fcg$getChunkFutureOffThread(chunkX, chunkZ, leastStatus, create);
         assert chunkLoad != null;
-        if (currentRegion == null)
-            return CFUtil.join(chunkLoad);
+        if (currentRegion == null) return CFUtil.join(chunkLoad);
         final long timeoutNanos = currentRegion.hasChunk(chunkX, chunkZ) ? 0L : NESTED_LOAD_TIMEOUT_NANOS;
         if (CFUtil.await(chunkLoad, timeoutNanos)) {
             final ChunkAccess loaded = chunkLoad.join();
-            if (fcg$isUsable(loaded, leastStatus))
-                return loaded;
+            if (fcg$isUsable(loaded, leastStatus)) return loaded;
         }
         final ChunkAccess present = fcg$getChunkIfPresent(chunkX, chunkZ, leastStatus);
-        if (fcg$isUsable(present, leastStatus))
-            return present;
-        if (!create)
-            return null;
+        if (fcg$isUsable(present, leastStatus)) return present;
+        if (!create) return null;
         fcg$reportNestedLoad(currentRegion, chunkX, chunkZ, leastStatus);
-        throw new CancellationException(
-                "Chunk [%d, %d] at status %s cannot be reached from world generation of chunk %s"
-                        .formatted(chunkX, chunkZ, leastStatus, currentRegion.getCenter()));
+        throw new CancellationException("Chunk [%d, %d] at status %s cannot be reached from world generation of chunk %s"
+                .formatted(chunkX, chunkZ, leastStatus, currentRegion.getCenter()));
     }
 
     @Unique
@@ -119,8 +103,7 @@ public abstract class MixinServerChunkManager {
     private static void fcg$reportNestedLoad(WorldGenRegion region, int chunkX, int chunkZ, ChunkStatus leastStatus) {
         final long now = System.nanoTime();
         final long last = NESTED_LOAD_LAST_REPORT.get();
-        if (now - last < NESTED_LOAD_REPORT_INTERVAL_NANOS || !NESTED_LOAD_LAST_REPORT.compareAndSet(last, now))
-            return;
+        if (now - last < NESTED_LOAD_REPORT_INTERVAL_NANOS || !NESTED_LOAD_LAST_REPORT.compareAndSet(last, now)) return;
         Log.THREADED_WORLDGEN.warn(
                 "A mod requested chunk [{}, {}] at status {} while chunk {} was still being generated. Waiting for it would deadlock chunk generation, so generation of {} is cancelled and will be retried. The mod in the stacktrace below should read from the world generation region it was handed instead of from the level.",
                 chunkX, chunkZ, leastStatus, region.getCenter(), region.getCenter(), new Throwable());
@@ -130,18 +113,15 @@ public abstract class MixinServerChunkManager {
     @Nullable
     private ChunkAccess fcg$getChunkIfPresent(int chunkX, int chunkZ, ChunkStatus leastStatus) {
         final ChunkHolder holder = this.getVisibleChunkIfPresent(ChunkPos.asLong(chunkX, chunkZ));
-        if (holder == null)
-            return null;
-        final Either<ChunkAccess, ChunkHolder.ChunkLoadingFailure> either = holder
-                .getFutureIfPresentUnchecked(leastStatus).getNow(null);
+        if (holder == null) return null;
+        final Either<ChunkAccess, ChunkHolder.ChunkLoadingFailure> either = holder.getFutureIfPresentUnchecked(leastStatus).getNow(null);
         return either != null ? either.left().orElse(null) : null;
     }
 
     @Unique
     @Final
     @Nullable
-    private CompletableFuture<ChunkAccess> fcg$getChunkFutureOffThread(int chunkX, int chunkZ, ChunkStatus leastStatus,
-            boolean create) {
+    private CompletableFuture<ChunkAccess> fcg$getChunkFutureOffThread(int chunkX, int chunkZ, ChunkStatus leastStatus, boolean create) {
         return CompletableFuture.supplyAsync(() -> {
             ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
             long chunkPosLong = chunkPos.toLong();
@@ -163,23 +143,22 @@ public abstract class MixinServerChunkManager {
                 }
             }
 
-            final CompletableFuture<Either<ChunkAccess, ChunkHolder.ChunkLoadingFailure>> future = this
-                    .chunkAbsent(chunkHolder, ticketLevel) ? ChunkHolder.UNLOADED_CHUNK_FUTURE
-                            : chunkHolder.getOrScheduleFuture(leastStatus, this.chunkMap);
+            final CompletableFuture<Either<ChunkAccess, ChunkHolder.ChunkLoadingFailure>> future = this.chunkAbsent(chunkHolder, ticketLevel) ? ChunkHolder.UNLOADED_CHUNK_FUTURE : chunkHolder.getOrScheduleFuture(leastStatus, this.chunkMap);
             if (doCreate && future != null) {
                 future.exceptionally(__ -> null).thenRunAsync(() -> {
                     this.distanceManager.removeTicket(ASYNC_LOAD, chunkPos, ticketLevel, chunkPos);
                 }, this.mainThreadProcessor);
             }
             return future;
-        }, this.mainThreadProcessor).thenCompose(Function.identity())
-                .thenApply(either -> either.map(Function.identity(), unloaded -> {
-                    if (create) {
-                        throw Util.pauseInIde(new IllegalStateException("Chunk not there when requested: " + unloaded));
-                    } else {
-                        return null;
-                    }
-                }));
+        }, this.mainThreadProcessor).thenCompose(Function.identity()).thenApply(either -> either.map(Function.identity(), unloaded -> {
+            if (create) {
+                throw Util.pauseInIde(new IllegalStateException("Chunk not there when requested: " + unloaded));
+            } else {
+                return null;
+            }
+        }));
     }
+
+
 
 }
